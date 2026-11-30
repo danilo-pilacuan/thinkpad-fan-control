@@ -36,7 +36,7 @@ from tkinter import ttk, messagebox
 
 root = tk.Tk()
 root.title("Fan Control ThinkPad")
-root.geometry("580x610")
+root.geometry("580x660")
 root.resizable(False, False)
 root.attributes("-topmost", True)
 
@@ -98,13 +98,13 @@ sys_frame = tk.Frame(mid); sys_frame.pack(side="left", anchor="n", padx=(16, 0))
 lbl_sys = tk.Label(sys_frame, text="", font=("Segoe UI", 9), justify="left")
 lbl_sys.pack(anchor="w")
 
-# controles
+# controles del ventilador (una fila, una funcion)
 ctrl = tk.Frame(frm); ctrl.pack(fill="x", pady=(8, 0))
 btn_auto = tk.Button(ctrl, text="AUTO", width=12, height=2, bg="#e8f5e9")
-btn_max = tk.Button(ctrl, text="MAXIMO", width=12, height=2, bg="#ffebee")
+btn_max = tk.Button(ctrl, text="MÁXIMO", width=12, height=2, bg="#ffebee")
 btn_auto.pack(side="left", padx=(0, 6))
 btn_max.pack(side="left")
-lbl_lvl = tk.Label(ctrl, text="Nivel manual\n(0=min, 7=max):", justify="center", font=("Segoe UI", 8))
+lbl_lvl = tk.Label(ctrl, text="Nivel manual\n(0=mín, 7=máx):", justify="center", font=("Segoe UI", 9))
 lbl_lvl.pack(side="left", padx=(14, 4))
 cmb = ttk.Combobox(ctrl, values=[str(i) for i in range(8)], width=3, state="readonly")
 cmb.current(4)
@@ -112,10 +112,15 @@ cmb.pack(side="left")
 btn_apply = tk.Button(ctrl, text="Aplicar", width=8)
 btn_apply.pack(side="left", padx=6)
 
+# opciones (fila propia, casillas legibles)
+optf = tk.Frame(frm); optf.pack(fill="x", pady=(8, 0))
+tk.Label(optf, text="Opciones:", font=("Segoe UI", 9, "bold")).pack(side="left")
 top_chk_var = tk.BooleanVar(value=True)
-tk.Checkbutton(ctrl, text="Siempre\nvisible", variable=top_chk_var, font=("Segoe UI", 8)).pack(side="right")
+tk.Checkbutton(optf, text="Siempre visible", variable=top_chk_var,
+               font=("Segoe UI", 10)).pack(side="right")
 auto_var = tk.BooleanVar(value=core.get_autostart())
-tk.Checkbutton(ctrl, text="Iniciar con\nWindows", variable=auto_var, font=("Segoe UI", 8)).pack(side="right", padx=(0, 6))
+tk.Checkbutton(optf, text="Iniciar con Windows", variable=auto_var,
+               font=("Segoe UI", 10)).pack(side="right", padx=(0, 16))
 
 lbl_warn = tk.Label(frm, text="", fg="#b22222", font=("Segoe UI", 9, "bold"),
                     wraplength=540, justify="left")
@@ -174,6 +179,9 @@ top_chk_var.trace_add("write", lambda *a: set_topmost())
 manual = {"flag": False}
 history = deque(maxlen=150)   # (temp_max, rpm)
 FAILSAFE_TEMP = 90
+# watchdog del offset TCC: la GUI defiende el ultimo valor aplicado/intentado;
+# si el firmware o algun software lo cambia por sorpresa, lo repone en <=5 s
+tcc_watch = {"target": core.get_target()}
 
 def restore_auto(why):
     core.set_fan(core.FAN_AUTO)
@@ -227,6 +235,7 @@ def do_tcc():
         lbl_ceiling.config(text="Techo termico: %d C (TjMax %d, offset %d)  |  Throttling: releyendo..."
                            % ((tj or 100) - off2, tj or 100, off2))
         cmb_tcc.set(str(off2))
+        tcc_watch["target"] = off2   # el watchdog defiende este valor
 
 def do_tcc_save():
     """Solo persiste: guarda el target para cada inicio sin cambiar la sesion actual."""
@@ -247,6 +256,7 @@ def do_tcc_save():
             % (target, techo)):
         return
     if core.persist_tcc(target):
+        tcc_watch["target"] = target
         messagebox.showinfo("Fan Control ThinkPad",
             "Guardado. Se aplicara offset %d en cada inicio de sesion\n"
             "(tarea TPCC-FixTCC -> fix_tcc_target.txt)." % target)
@@ -328,7 +338,7 @@ def tick():
         history.append((tmax, rpm if rpm is not None else 0))
         draw_history()
 
-        # techo termico / throttle (cada 5 ticks)
+        # techo termico / throttle + watchdog del offset (cada 5 ticks)
         if tick_count["n"] % 5 == 0:
             tj, off, lock = core.get_tcc()
             thr = core.get_throttle_flags()
@@ -337,6 +347,17 @@ def tick():
                 extra = " (LOCKED)" if lock else ""
                 lbl_ceiling.config(text="Techo termico: %d C (TjMax %d, offset %d%s)  |  Throttling: %s"
                                    % (tj - off, tj, off, extra, thr_txt))
+                if off is not None and not lock and off != tcc_watch["target"]:
+                    # el offset cambio por fuera (firmware/software): reponerlo
+                    off2 = core.set_tcc_offset(tcc_watch["target"])
+                    if off2 == tcc_watch["target"]:
+                        core.log("TCC: watchdog repuso %d (habia quedado en %d)"
+                                 % (off2, off))
+                        lbl_ceiling.config(text="Techo termico: %d C (TjMax %d, offset %d)  |  Throttling: %s"
+                                           % (tj - off2, tj, off2, thr_txt))
+                        cmb_tcc.set(str(off2))
+                    else:
+                        core.log("TCC: watchdog fallo al reponer %d (quedo en %d)" % (tcc_watch["target"], off))
 
         # por nucleo: temp + carga
         if HAS_PSUTIL and tick_count["n"] % 2 == 0:
