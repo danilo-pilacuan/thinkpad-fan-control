@@ -8,7 +8,7 @@ if errorlevel 1 (
   echo Este script requiere privilegios de administrador.
   pause & exit /b 1
 )
-schtasks /create /tn "TPCC-FanGUI" /tr "cmd.exe /c \"%~dp0launch_fangui.cmd\"" /sc onlogon /rl highest /f
+schtasks /create /tn "TPCC-FanGUI" /tr "cmd.exe /c \"%~dp0launch_fangui.cmd\" --minimized" /sc onlogon /rl highest /f
 if errorlevel 1 (echo FALLO al crear la tarea de la GUI) else (echo Tarea TPCC-FanGUI creada.)
 schtasks /create /tn "TPCC-FixTCC" /tr "powershell.exe -ExecutionPolicy Bypass -WindowStyle Hidden -File \"%~dp0fix_tcc.ps1\"" /sc onlogon /rl highest /f
 if errorlevel 1 (echo FALLO al crear la tarea TCC) else (echo Tarea TPCC-FixTCC creada.)

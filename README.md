@@ -21,8 +21,14 @@ en Windows, hablando directamente con el **Embedded Controller (EC)** del equipo
   - `AUTO` → devuelve el control al EC/firmware
   - `MAXIMO` → ventilador al 100 %
   - `Aplicar nivel 0-7` → nivel fijo manual
+- **Offset TCC** (techo térmico): `Aplicar` lo cambia en caliente,
+  `Guardar en inicio` lo fija para cada arranque
+- **Minimiza a la bandeja del sistema** (icono en el tray con menú Mostrar/Salir)
+- **Casilla "Iniciar con Windows"**: crea/elimina la tarea que arranca la app
+  minimizada al tray en cada inicio de sesión
+- **CLI** (`fanctl.cmd`) para usarlo sin GUI
 - **Failsafe**: si en modo manual el CPU alcanza 90 °C, vuelve a AUTO sola
-- **Siempre restaura AUTO al cerrar** la aplicación
+- **Siempre restaura AUTO al cerrar** la aplicación (ventana o tray)
 
 ## Advertencias (léelas de verdad)
 
@@ -38,7 +44,8 @@ en Windows, hablando directamente con el **Embedded Controller (EC)** del equipo
 
 - Windows 10/11, cuenta de administrador (para acceso ring0 al EC y MSRs)
 - Python 3 con tkinter (el instalador estándar de python.org lo incluye)
-- `psutil` (opcional, para carga/RAM/batería): `pip install psutil`
+- `psutil` (opcional, carga/RAM/batería) y `pystray`+`pillow` (opcionales,
+  icono de bandeja): `pip install psutil pystray pillow`
 - Driver kernel WinRing0-compatible: usa `LibreHardwareMonitor.sys`
   (de [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor),
   MPL-2.0; ver `THIRD_PARTY_NOTICES.md`)
@@ -48,10 +55,29 @@ en Windows, hablando directamente con el **Embedded Controller (EC)** del equipo
 1. Clona o copia esta carpeta a tu disco, p. ej. `C:\dev\thinkpad-fan-control`.
 2. Coloca `LibreHardwareMonitor.sys` junto a `FanGUI.pyw`
    (viene en el ZIP portable de LibreHardwareMonitor).
-3. `pip install psutil` (opcional).
-4. Ejecuta `install.cmd` **como administrador**: registra la tarea programada
-   `TPCC-FanGUI` que abre la app elevada y sin prompt de UAC.
-5. Abre la app con el acceso directo o: `schtasks /run /tn TPCC-FanGUI`.
+3. `pip install psutil pystray pillow` (opcional: carga/RAM/batería y tray).
+4. Ejecuta `install.cmd` **como administrador**: registra las tareas programadas
+   `TPCC-FanGUI` (abre la app minimizada al tray, elevada y sin UAC) y
+   `TPCC-FixTCC` (baja el offset TCC en cada inicio).
+5. La casilla **"Iniciar con Windows"** de la GUI crea/elimina esa tarea sin
+   tocar scripts. Abre la app con el acceso directo o: `schtasks /run /tn TPCC-FanGUI`.
+
+## Uso sin GUI (CLI)
+
+`fanctl.cmd` comparte el mismo núcleo (`fanctl_core.py`) que la GUI:
+
+```
+fanctl status            RPM, modo, temperaturas, TCC y throttling
+fanctl temp              solo temperaturas
+fanctl auto|max|0-7      fijar el ventilador (fan 7 = maximo)
+fanctl tcc show          techo termico y offset
+fanctl tcc set 15        aplicar offset en caliente (solo esta sesion)
+fanctl tcc save 15       fijar el offset de cada inicio
+fanctl monitor 5         imprimir estado cada 5 s (Ctrl+C para salir)
+```
+
+En modo manual el CLI no vigila la temperatura (no hay failsafe en consola):
+deja `fan auto` si no vas a estar pendiente.
 
 ## Cómo funciona (resumen técnico)
 
@@ -77,11 +103,16 @@ Puedes ajustar el objetivo: `powershell -File fix_tcc.ps1 -Target 15`
 ## Estructura
 
 ```
-FanGUI.pyw            aplicacion (tkinter, un solo archivo)
-launch_fangui.cmd     lanzador: busca pythonw y abre la app
-install.cmd           registra la tarea programada (ejecutar como admin)
+fanctl_core.py        nucleo compartido: driver, EC, MSRs, TCC, persistencia
+FanGUI.pyw            GUI (tkinter + tray), usa fanctl_core
+fanctl_cli.py         CLI (consola), usa fanctl_core
+fanctl.cmd            lanzador del CLI
+launch_fangui.cmd     lanzador de la GUI (acepta --minimized)
+install.cmd           registra las tareas programadas (ejecutar como admin)
+fix_tcc.ps1           fix del offset TCC (leido por la tarea TPCC-FixTCC)
 LibreHardwareMonitor.sys   driver ring0 (MPL-2.0)
 THIRD_PARTY_NOTICES.md     licencias de terceros
+docs/PORTING-LINUX.md      plan de portabilidad a Linux (sin implementar)
 ```
 
 ## Solución de problemas

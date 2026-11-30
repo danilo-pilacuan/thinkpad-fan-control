@@ -14,5 +14,5 @@ if not defined pydir (
   echo No se encontro pythonw.exe. Define la variable PY apuntando a tu Python.
   exit /b 1
 )
-start "" "%pydir%\pythonw.exe" "%~dp0FanGUI.pyw"
+start "" "%pydir%\pythonw.exe" "%~dp0FanGUI.pyw" %*
 exit /b 0
