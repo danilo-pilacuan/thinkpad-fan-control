@@ -265,7 +265,8 @@ cmb_tcc = ttk.Combobox(tccf, values=["0", "5", "10", "15", "20", "25", "30", "35
 cmb_tcc.pack(side="left", padx=(4, 4))
 btn_tcc = tk.Button(tccf, text="Aplicar offset", width=12)
 btn_tcc.pack(side="left")
-tk.Label(tccf, text="TPCC-FixTCC fija 15 en cada inicio", font=("Segoe UI", 7), fg="#666").pack(side="left", padx=(8, 0))
+persist_var = tk.BooleanVar(value=False)
+tk.Checkbutton(tccf, text="Fijar en\ncada inicio", variable=persist_var, font=("Segoe UI", 7)).pack(side="left", padx=(8, 0))
 
 # temps por nucleo + sistema
 mid = tk.Frame(frm); mid.pack(fill="x", pady=(4, 0))
@@ -334,6 +335,23 @@ def do_level():
     lbl_warn.config(text="Manual: el EC solo retoma el control en temperatura critica. Pulsa AUTO o cierra para volver.")
     log("nivel manual " + str(lv))
 
+def persist_tcc(target):
+    """Guarda el target para cada inicio: escribe fix_tcc_target.txt y
+    alinea la tarea TPCC-FixTCC con la copia de fix_tcc.ps1 de esta carpeta."""
+    try:
+        with open(os.path.join(APP_DIR, "fix_tcc_target.txt"), "w") as fh:
+            fh.write(str(target))
+        tr = 'powershell.exe -ExecutionPolicy Bypass -WindowStyle Hidden -File "%s"' % os.path.join(APP_DIR, "fix_tcc.ps1")
+        p = subprocess.run(["schtasks", "/create", "/tn", "TPCC-FixTCC", "/tr", tr,
+                            "/sc", "onlogon", "/rl", "highest", "/f"],
+                           capture_output=True, text=True)
+        ok = p.returncode == 0
+        log("TCC persistente=%d; tarea TPCC-FixTCC: %s" % (target, "ok" if ok else "FALLO " + (p.stderr or p.stdout).strip()))
+        return ok
+    except Exception:
+        log("persist_tcc error: " + traceback.format_exc())
+        return False
+
 def do_tcc():
     try:
         target = int(cmb_tcc.get())
@@ -362,6 +380,15 @@ def do_tcc():
         lbl_ceiling.config(text="Techo termico: %d C (TjMax %d, offset %d)  |  Throttling: releyendo..."
                            % ((tj or 100) - off2, tj or 100, off2))
         cmb_tcc.set(str(off2))
+        if persist_var.get():
+            if persist_tcc(off2):
+                messagebox.showinfo("Fan Control ThinkPad",
+                    "Offset %d aplicado ahora y guardado para cada inicio de sesion\n"
+                    "(la tarea TPCC-FixTCC usara fix_tcc_target.txt)." % off2)
+            else:
+                messagebox.showwarning("Fan Control ThinkPad",
+                    "Offset %d aplicado en esta sesion, pero NO se pudo actualizar\n"
+                    "la tarea TPCC-FixTCC (ejecuta la GUI como administrador)." % off2)
 
 btn_auto.config(command=do_auto)
 btn_max.config(command=do_max)
@@ -478,6 +505,7 @@ def init():
     tj, off, lock = get_tcc()
     if off is not None:
         cmb_tcc.set(str(off))
+    persist_var.set(os.path.exists(os.path.join(APP_DIR, "fix_tcc_target.txt")))
     if lock:
         cmb_tcc.config(state="disabled")
         btn_tcc.config(state="disabled")

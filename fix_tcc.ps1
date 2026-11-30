@@ -12,6 +12,16 @@ param([int]$Target = 15)
 $log = Join-Path $PSScriptRoot "fix_tcc.log"
 function Log($m) { Add-Content -Path $log -Value ("{0}  {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) }
 
+# target persistente: la GUI puede fijarlo en fix_tcc_target.txt
+$tgtFile = Join-Path $PSScriptRoot "fix_tcc_target.txt"
+if (Test-Path $tgtFile) {
+    try {
+        $t = [int]((Get-Content $tgtFile -Raw).Trim())
+        if ($t -ge 0 -and $t -le 63) { $Target = $t }
+    } catch {}
+}
+Log("target de inicio: $Target" + $(if (Test-Path $tgtFile) {' (fix_tcc_target.txt)'} else {' (defecto)'}))
+
 try {
     # --- asegurar el driver WinRing0-compatible (LibreHardwareMonitor.sys) ---
     $sys = Join-Path $PSScriptRoot "LibreHardwareMonitor.sys"
