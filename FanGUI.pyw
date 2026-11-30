@@ -257,16 +257,17 @@ canvas.pack(fill="x", pady=4)
 lbl_ceiling = tk.Label(frm, text="Techo termico: --  |  Throttle: --", font=("Segoe UI", 9))
 lbl_ceiling.pack(anchor="w")
 
-# control del offset TCC
+# control del offset TCC: una accion por boton
 tccf = tk.Frame(frm); tccf.pack(fill="x", pady=(2, 0))
-tk.Label(tccf, text="Offset TCC (techo = TjMax - offset):", font=("Segoe UI", 8)).pack(side="left")
+tk.Label(tccf, text="Offset TCC:", font=("Segoe UI", 8)).pack(side="left")
 cmb_tcc = ttk.Combobox(tccf, values=["0", "5", "10", "15", "20", "25", "30", "35"],
                        width=3, state="readonly")
-cmb_tcc.pack(side="left", padx=(4, 4))
-btn_tcc = tk.Button(tccf, text="Aplicar offset", width=12)
-btn_tcc.pack(side="left")
-persist_var = tk.BooleanVar(value=False)
-tk.Checkbutton(tccf, text="Fijar en\ncada inicio", variable=persist_var, font=("Segoe UI", 7)).pack(side="left", padx=(8, 0))
+cmb_tcc.pack(side="left", padx=(4, 2))
+btn_tcc = tk.Button(tccf, text="Aplicar", width=8)
+btn_tcc.pack(side="left", padx=(2, 2))
+btn_tcc_save = tk.Button(tccf, text="Guardar en inicio", width=13)
+btn_tcc_save.pack(side="left", padx=(2, 2))
+tk.Label(tccf, text="(TjMax - offset = techo)", font=("Segoe UI", 7), fg="#666").pack(side="left", padx=(4, 0))
 
 # temps por nucleo + sistema
 mid = tk.Frame(frm); mid.pack(fill="x", pady=(4, 0))
@@ -380,20 +381,39 @@ def do_tcc():
         lbl_ceiling.config(text="Techo termico: %d C (TjMax %d, offset %d)  |  Throttling: releyendo..."
                            % ((tj or 100) - off2, tj or 100, off2))
         cmb_tcc.set(str(off2))
-        if persist_var.get():
-            if persist_tcc(off2):
-                messagebox.showinfo("Fan Control ThinkPad",
-                    "Offset %d aplicado ahora y guardado para cada inicio de sesion\n"
-                    "(la tarea TPCC-FixTCC usara fix_tcc_target.txt)." % off2)
-            else:
-                messagebox.showwarning("Fan Control ThinkPad",
-                    "Offset %d aplicado en esta sesion, pero NO se pudo actualizar\n"
-                    "la tarea TPCC-FixTCC (ejecuta la GUI como administrador)." % off2)
+
+def do_tcc_save():
+    """Solo persiste: guarda el target para cada inicio sin cambiar la sesion actual."""
+    try:
+        target = int(cmb_tcc.get())
+    except ValueError:
+        return
+    tj, off, lock = get_tcc()
+    if lock:
+        messagebox.showwarning("Fan Control ThinkPad",
+            "El offset TCC esta BLOQUEADO por el firmware; no se puede cambiar.")
+        return
+    techo = (tj or 100) - target
+    if not messagebox.askyesno("Fan Control ThinkPad",
+            "Se guardara offset TCC = %d como valor de cada inicio de sesion\n"
+            "(la tarea TPCC-FixTCC lo aplicara; techo resultante: ~%d C).\n\n"
+            "El valor de esta sesion no cambia; usa Aplicar para eso.\n\nContinuar?"
+            % (target, techo)):
+        return
+    if persist_tcc(target):
+        messagebox.showinfo("Fan Control ThinkPad",
+            "Guardado. Se aplicara offset %d en cada inicio de sesion\n"
+            "(tarea TPCC-FixTCC -> fix_tcc_target.txt)." % target)
+    else:
+        messagebox.showwarning("Fan Control ThinkPad",
+            "NO se pudo actualizar la tarea TPCC-FixTCC\n"
+            "(ejecuta la GUI como administrador).")
 
 btn_auto.config(command=do_auto)
 btn_max.config(command=do_max)
 btn_apply.config(command=do_level)
 btn_tcc.config(command=do_tcc)
+btn_tcc_save.config(command=do_tcc_save)
 
 def on_close():
     try:
@@ -505,10 +525,10 @@ def init():
     tj, off, lock = get_tcc()
     if off is not None:
         cmb_tcc.set(str(off))
-    persist_var.set(os.path.exists(os.path.join(APP_DIR, "fix_tcc_target.txt")))
     if lock:
         cmb_tcc.config(state="disabled")
         btn_tcc.config(state="disabled")
+        btn_tcc_save.config(state="disabled")
         log("TCC bloqueado por firmware: controles deshabilitados")
     if HAS_PSUTIL:
         psutil.cpu_percent(percpu=True)  # primera lectura de referencia
