@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+*.log
+*.log.*
+click_queue.txt
+click_stop.txt
+click_done.txt
+config/
