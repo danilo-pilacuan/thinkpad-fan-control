@@ -162,18 +162,32 @@ def per_core_msr(addr):
         out.append(v)
     return out
 
+def get_package_temp():
+    """Temperatura del package via IA32_PACKAGE_THERM_STATUS (0x1B1).
+    Registro de alcance package: valido sin importar desde que nucleo se lea,
+    y su digital readout se actualiza mientras haya algun nucleo despierto."""
+    v = rdmsr(0x1B1)
+    if v is None:
+        return None
+    return 100 - ((v >> 16) & 0x7F)
+
 def get_core_temps():
+    """Temps por nucleo. Devuelve None si la lectura no es valida:
+    bit31 (Readout Valid) de IA32_THERM_STATUS indica si el DTS esta fresco;
+    nucleos dormidos en C-states devuelven valores congelados."""
     temps = []
     for v in per_core_msr(0x19C):
-        if v is not None:
-            temps.append(100 - ((v >> 22) & 0x7F))
+        if v is not None and (v >> 31) & 1:
+            temps.append(100 - ((v >> 16) & 0x7F))
+        else:
+            temps.append(None)
     return temps
 
 def get_throttle_flags():
     flags = []
     for v in per_core_msr(0x19C):
         if v is not None:
-            flags.append((v >> 1) & 1)   # thermal status log
+            flags.append(v & 1)   # bit0: thermal status ACTUAL (bit1 es solo log historico)
     return flags
 
 def get_tcc():
