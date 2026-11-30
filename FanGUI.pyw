@@ -197,6 +197,31 @@ def get_tcc():
     tjmax, off, lock = (v >> 16) & 0xFF, (v >> 24) & 0x3F, (v >> 31) & 1
     return tjmax, off, lock
 
+def wrmsr(addr, val):
+    got = wintypes.DWORD()
+    return k32.DeviceIoControl(dev, 0x9C402088, struct.pack("<IQ", addr, val), 12, None, 0, ctypes.byref(got), None)
+
+def per_core_wrmsr(addr, val):
+    results = []
+    thread = kernel32.GetCurrentThread()
+    ncpu = os.cpu_count() or 8
+    for cpu in range(ncpu):
+        old = kernel32.SetThreadAffinityMask(thread, ctypes.c_size_t(1 << cpu))
+        results.append(wrmsr(addr, val))
+        kernel32.SetThreadAffinityMask(thread, ctypes.c_size_t(old))
+    return results
+
+def set_tcc_offset(target):
+    """Escribe el offset TCC en MSR 0x1A2 en todos los procesadores logicos.
+    Devuelve el offset re-leido tras escribir, o None si falla o esta bloqueado."""
+    v = rdmsr(0x1A2)
+    if v is None or ((v >> 31) & 1):
+        return None
+    nv = (v & ~(0x3F << 24)) | ((target & 0x3F) << 24)
+    per_core_wrmsr(0x1A2, nv)
+    v2 = rdmsr(0x1A2)
+    return ((v2 >> 24) & 0x3F) if v2 is not None else None
+
 # ---------- GUI ----------
 import tkinter as tk
 from tkinter import ttk, messagebox
@@ -207,7 +232,7 @@ FAILSAFE_TEMP = 90
 
 root = tk.Tk()
 root.title("Fan Control ThinkPad")
-root.geometry("580x560")
+root.geometry("580x610")
 root.resizable(False, False)
 root.attributes("-topmost", True)
 
@@ -231,6 +256,16 @@ canvas.pack(fill="x", pady=4)
 
 lbl_ceiling = tk.Label(frm, text="Techo termico: --  |  Throttle: --", font=("Segoe UI", 9))
 lbl_ceiling.pack(anchor="w")
+
+# control del offset TCC
+tccf = tk.Frame(frm); tccf.pack(fill="x", pady=(2, 0))
+tk.Label(tccf, text="Offset TCC (techo = TjMax - offset):", font=("Segoe UI", 8)).pack(side="left")
+cmb_tcc = ttk.Combobox(tccf, values=["0", "5", "10", "15", "20", "25", "30", "35"],
+                       width=3, state="readonly")
+cmb_tcc.pack(side="left", padx=(4, 4))
+btn_tcc = tk.Button(tccf, text="Aplicar offset", width=12)
+btn_tcc.pack(side="left")
+tk.Label(tccf, text="TPCC-FixTCC fija 15 en cada inicio", font=("Segoe UI", 7), fg="#666").pack(side="left", padx=(8, 0))
 
 # temps por nucleo + sistema
 mid = tk.Frame(frm); mid.pack(fill="x", pady=(4, 0))
@@ -299,9 +334,39 @@ def do_level():
     lbl_warn.config(text="Manual: el EC solo retoma el control en temperatura critica. Pulsa AUTO o cierra para volver.")
     log("nivel manual " + str(lv))
 
+def do_tcc():
+    try:
+        target = int(cmb_tcc.get())
+    except ValueError:
+        return
+    tj, off, lock = get_tcc()
+    if lock:
+        messagebox.showwarning("Fan Control ThinkPad",
+            "El offset TCC esta BLOQUEADO por el firmware; no se puede cambiar.")
+        return
+    techo = (tj or 100) - target
+    if not messagebox.askyesno("Fan Control ThinkPad",
+            "Se escribira offset TCC = %d en el CPU.\n"
+            "Techo termico resultante: ~%d C%s.\n\n"
+            "Offsets bajos dejan el CPU calentarse mas; la tarea TPCC-FixTCC\n"
+            "restaurara 15 en el proximo inicio de sesion.\n\nContinuar?"
+            % (target, techo, "  (¡mucho calor!)" if target <= 5 else "")):
+        return
+    off2 = set_tcc_offset(target)
+    if off2 is None:
+        messagebox.showerror("Fan Control ThinkPad",
+            "La escritura del MSR no se aplico (bloqueado o no soportado).")
+        log("TCC: escritura fallida (target=%d)" % target)
+    else:
+        log("TCC: offset %d -> %d (techo %d C)" % (off, off2, (tj or 100) - off2))
+        lbl_ceiling.config(text="Techo termico: %d C (TjMax %d, offset %d)  |  Throttling: releyendo..."
+                           % ((tj or 100) - off2, tj or 100, off2))
+        cmb_tcc.set(str(off2))
+
 btn_auto.config(command=do_auto)
 btn_max.config(command=do_max)
 btn_apply.config(command=do_level)
+btn_tcc.config(command=do_tcc)
 
 def on_close():
     try:
@@ -410,6 +475,13 @@ def tick():
 
 def init():
     log("GUI iniciada (psutil=%s)" % HAS_PSUTIL)
+    tj, off, lock = get_tcc()
+    if off is not None:
+        cmb_tcc.set(str(off))
+    if lock:
+        cmb_tcc.config(state="disabled")
+        btn_tcc.config(state="disabled")
+        log("TCC bloqueado por firmware: controles deshabilitados")
     if HAS_PSUTIL:
         psutil.cpu_percent(percpu=True)  # primera lectura de referencia
     tick()
