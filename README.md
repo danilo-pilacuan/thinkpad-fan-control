@@ -64,6 +64,16 @@ en Windows, hablando directamente con el **Embedded Controller (EC)** del equipo
 - **MSRs**: `IA32_THERM_STATUS (0x19C)` por núcleo (con afinidad de hilo),
   `MSR_TEMPERATURE_TARGET (0x1A2)` para TjMax/offset TCC.
 
+## El fix del techo térmico (offset TCC)
+
+Al flashear la BIOS, Lenovo restauró `TccActivationOffset = 35`, que dejaba el
+techo térmico del CPU en **65 °C** (TjMax 100 − 35) y el equipo perdía ~30 % de
+rendimiento sostenido. `fix_tcc.ps1` lo baja a **15** (techo 85 °C) en cada inicio
+de sesión; solo escribe si el offset es mayor y el registro no está bloqueado.
+`install.cmd` registra esa tarea (`TPCC-FixTCC`) automáticamente.
+
+Puedes ajustar el objetivo: `powershell -File fix_tcc.ps1 -Target 15`
+
 ## Estructura
 
 ```
